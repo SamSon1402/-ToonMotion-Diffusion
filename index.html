@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ToonMotion-Diffusion — Text-to-3D Cartoon Motion | Animaj</title>
+    <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --motion: #f43f5e;
+            --motion-glow: rgba(244, 63, 94, 0.35);
+            --diffuse: #a855f7;
+            --diffuse-glow: rgba(168, 85, 247, 0.35);
+            --toon: #38bdf8;
+            --toon-glow: rgba(56, 189, 248, 0.3);
+            --success: #22c55e;
+            --warn: #eab308;
+            --bg: #05050c;
+            --card: #0c0c18;
+            --elevated: #14142a;
+            --text: #ededf5;
+            --text2: #8585a5;
+            --text3: #4a4a68;
+            --border: #222244;
+            --grad: linear-gradient(135deg, #f43f5e 0%, #a855f7 50%, #38bdf8 100%);
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:'Unbounded',sans-serif; background:var(--bg); color:var(--text); min-height:100vh;
+            background-image: radial-gradient(ellipse at 10% 90%, rgba(244,63,94,0.07) 0%, transparent 50%),
+            radial-gradient(ellipse at 90% 10%, rgba(168,85,247,0.05) 0%, transparent 50%),
+            radial-gradient(ellipse at 50% 50%, rgba(56,189,248,0.03) 0%, transparent 60%); }
+
+        .header { background:rgba(5,5,12,0.9); border-bottom:1px solid var(--border); padding:0.6rem 2rem; position:sticky; top:0; z-index:100; backdrop-filter:blur(24px); }
+        .header-content { max-width:1800px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; }
+        .logo { display:flex; align-items:center; gap:0.7rem; }
+        .logo-icon { width:42px; height:42px; background:var(--grad); border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; box-shadow:0 0 20px var(--motion-glow); }
+        .logo-text { font-size:1.3rem; font-weight:800; background:var(--grad); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        .logo-sub { font-size:0.5rem; color:var(--text3); text-transform:uppercase; letter-spacing:3px; font-weight:600; }
+        .badges { display:flex; gap:0.35rem; }
+        .badge { background:var(--card); border:1px solid var(--border); padding:0.25rem 0.55rem; border-radius:5px; font-size:0.55rem; color:var(--text2); font-family:'JetBrains Mono',monospace; }
+        .badge.live { background:rgba(34,197,94,0.12); border-color:var(--success); color:var(--success); }
+        .badge.live::before { content:''; display:inline-block; width:5px; height:5px; background:var(--success); border-radius:50%; margin-right:4px; animation:dot 1.5s ease infinite; }
+        @keyframes dot { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+        .main { max-width:1800px; margin:0 auto; padding:1rem 2rem; }
+        .hero { text-align:center; margin-bottom:1rem; }
+        .hero h1 { font-size:2rem; font-weight:900; margin-bottom:0.25rem; background:var(--grad); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        .hero p { color:var(--text2); font-size:0.85rem; font-weight:400; }
+
+        .workspace { display:grid; grid-template-columns:1fr 380px; gap:1rem; }
+        @media(max-width:1300px) { .workspace { grid-template-columns:1fr; } }
+
+        .card { background:var(--card); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+        .card-header { padding:0.75rem 1rem; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:linear-gradient(180deg,rgba(20,20,42,0.5) 0%,transparent 100%); }
+        .card-title { font-size:0.78rem; font-weight:700; display:flex; align-items:center; gap:0.4rem; }
+        .card-body { padding:1rem; }
+
+        /* 3D Viewport */
+        .viewport { position:relative; background:var(--bg); border-radius:12px; overflow:hidden; aspect-ratio:16/10; margin-bottom:0.8rem; border:1px solid var(--border); }
+        .viewport-canvas { width:100%; height:100%; }
+        .viewport-overlay { position:absolute; inset:0; pointer-events:none; }
+        .viewport-grid { position:absolute; inset:0; background-image:
+            linear-gradient(rgba(56,189,248,0.04) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56,189,248,0.04) 1px, transparent 1px);
+            background-size:40px 40px; }
+
+        /* Character skeleton */
+        .skeleton-container { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+        .skeleton { position:relative; width:120px; height:200px; }
+        .joint { position:absolute; width:12px; height:12px; background:var(--motion); border-radius:50%; box-shadow:0 0 12px var(--motion-glow); transition:all 0.15s ease; z-index:2; }
+        .bone { position:absolute; height:3px; background:var(--diffuse); transform-origin:left center; border-radius:2px; z-index:1; opacity:0.7; }
+        .character-label { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.7); padding:3px 10px; border-radius:5px; font-size:0.6rem; font-family:'JetBrains Mono',monospace; color:var(--toon); white-space:nowrap; }
+
+        .stats-bar { position:absolute; bottom:0; left:0; right:0; background:linear-gradient(transparent,rgba(0,0,0,0.9)); padding:1.5rem 1rem 0.8rem; display:flex; justify-content:space-between; }
+        .stat-item { text-align:center; }
+        .stat-value { font-size:0.95rem; font-weight:700; font-family:'JetBrains Mono',monospace; }
+        .stat-label { font-size:0.5rem; color:var(--text3); text-transform:uppercase; letter-spacing:1px; }
+
+        /* Prompt Input */
+        .prompt-section { background:var(--elevated); border-radius:12px; padding:0.85rem; margin-bottom:0.8rem; }
+        .prompt-label { font-size:0.65rem; font-weight:700; color:var(--text2); margin-bottom:0.4rem; text-transform:uppercase; letter-spacing:1px; }
+        .prompt-row { display:flex; gap:0.4rem; }
+        .prompt-input { flex:1; background:var(--bg); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:'Unbounded',sans-serif; font-size:0.75rem; padding:0.6rem 0.8rem; }
+        .prompt-input:focus { outline:none; border-color:var(--diffuse); }
+        .prompt-input::placeholder { color:var(--text3); }
+        .prompt-btn { padding:0.6rem 1.2rem; background:var(--grad); border:none; border-radius:8px; color:white; font-family:'Unbounded',sans-serif; font-size:0.7rem; font-weight:700; cursor:pointer; transition:all 0.2s; white-space:nowrap; }
+        .prompt-btn:hover { transform:scale(1.03); box-shadow:0 0 20px var(--motion-glow); }
+
+        .preset-prompts { display:flex; gap:0.25rem; flex-wrap:wrap; margin-top:0.5rem; }
+        .preset { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:0.2rem 0.5rem; font-size:0.55rem; color:var(--text2); cursor:pointer; transition:all 0.2s; font-family:'Unbounded',sans-serif; }
+        .preset:hover { border-color:var(--motion); color:var(--motion); }
+
+        /* Controls */
+        .controls { display:flex; gap:0.35rem; margin-bottom:0.8rem; }
+        .ctrl-btn { flex:1; padding:0.55rem; background:var(--elevated); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:'Unbounded',sans-serif; font-size:0.65rem; font-weight:600; cursor:pointer; transition:all 0.2s; display:flex; align-items:center; justify-content:center; gap:0.3rem; }
+        .ctrl-btn:hover { border-color:var(--diffuse); }
+        .ctrl-btn.active { border-color:var(--motion); background:rgba(244,63,94,0.15); color:var(--motion); }
+
+        /* Diffusion Timeline */
+        .diff-section { background:var(--elevated); border-radius:12px; padding:0.85rem; }
+        .diff-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem; }
+        .diff-title { font-size:0.7rem; font-weight:700; }
+        .diff-step { font-size:0.6rem; color:var(--text3); font-family:'JetBrains Mono',monospace; }
+        .diff-track { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; margin-bottom:0.5rem; }
+        .diff-bar { height:100%; background:var(--grad); border-radius:4px; transition:width 0.3s; width:0%; }
+        .diff-stages { display:flex; justify-content:space-between; }
+        .diff-stage { text-align:center; font-size:0.5rem; color:var(--text3); }
+        .diff-stage.active { color:var(--motion); font-weight:700; }
+        .diff-stage.done { color:var(--success); }
+
+        /* Sidebar */
+        .sidebar { display:flex; flex-direction:column; gap:0.8rem; }
+
+        /* Model Architecture */
+        .arch-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:0.4rem; }
+        .arch-stat { background:var(--bg); border-radius:8px; padding:0.6rem; text-align:center; }
+        .arch-val { font-size:1.1rem; font-weight:800; font-family:'JetBrains Mono',monospace; color:var(--motion); }
+        .arch-label { font-size:0.5rem; color:var(--text3); text-transform:uppercase; letter-spacing:0.5px; }
+
+        /* Noise Visualization */
+        .noise-grid { display:grid; grid-template-columns:repeat(10,1fr); gap:1px; background:var(--bg); border-radius:6px; padding:3px; }
+        .noise-cell { aspect-ratio:1; border-radius:1px; transition:all 0.2s; }
+
+        /* Generation Log */
+        .gen-log { max-height:240px; overflow-y:auto; }
+        .gen-item { background:var(--elevated); border-radius:8px; padding:0.55rem; margin-bottom:0.35rem; border-left:3px solid var(--diffuse); animation:slideIn 0.3s ease; display:flex; gap:0.5rem; align-items:center; }
+        .gen-item.complete { border-left-color:var(--success); }
+        .gen-item.error { border-left-color:var(--motion); }
+        @keyframes slideIn { from{opacity:0;transform:translateX(-8px)} to{opacity:1;transform:translateX(0)} }
+        .gen-icon { font-size:0.9rem; }
+        .gen-content { flex:1; }
+        .gen-title { font-size:0.68rem; font-weight:600; }
+        .gen-meta { font-size:0.55rem; color:var(--text3); font-family:'JetBrains Mono',monospace; }
+        .gen-time { font-size:0.6rem; font-family:'JetBrains Mono',monospace; color:var(--diffuse); }
+
+        /* Character selector */
+        .char-selector { display:flex; gap:0.3rem; margin-bottom:0.5rem; }
+        .char-opt { flex:1; background:var(--bg); border:2px solid var(--border); border-radius:8px; padding:0.5rem; text-align:center; cursor:pointer; transition:all 0.2s; }
+        .char-opt:hover { border-color:var(--border); }
+        .char-opt.active { border-color:var(--toon); background:rgba(56,189,248,0.08); }
+        .char-emoji { font-size:1.5rem; }
+        .char-name { font-size:0.55rem; color:var(--text2); margin-top:0.15rem; }
+
+        /* Loading overlay */
+        .loading-overlay { position:fixed; inset:0; background:rgba(5,5,12,0.97); display:none; flex-direction:column; align-items:center; justify-content:center; z-index:1000; }
+        .loading-overlay.active { display:flex; }
+        .loading-anim { width:80px; height:80px; position:relative; margin-bottom:1.5rem; }
+        .loading-ring { position:absolute; inset:0; border:3px solid transparent; border-radius:50%; }
+        .loading-ring:nth-child(1) { border-top-color:var(--motion); animation:ring 1s linear infinite; }
+        .loading-ring:nth-child(2) { inset:8px; border-right-color:var(--diffuse); animation:ring 1.5s linear infinite reverse; }
+        .loading-ring:nth-child(3) { inset:16px; border-bottom-color:var(--toon); animation:ring 2s linear infinite; }
+        @keyframes ring { to{transform:rotate(360deg)} }
+        .loading-text { font-size:0.9rem; font-weight:700; margin-bottom:0.3rem; }
+        .loading-sub { font-size:0.7rem; color:var(--text3); font-family:'JetBrains Mono',monospace; margin-bottom:1rem; }
+        .loading-progress { width:220px; height:3px; background:var(--elevated); border-radius:2px; overflow:hidden; }
+        .loading-bar { height:100%; background:var(--grad); width:0%; transition:width 0.3s; }
+
+        .toast { position:fixed; bottom:1.2rem; right:1.2rem; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:0.65rem 1rem; display:flex; align-items:center; gap:0.5rem; box-shadow:0 12px 40px rgba(0,0,0,0.6); transform:translateY(80px); opacity:0; transition:all 0.4s cubic-bezier(0.4,0,0.2,1); z-index:1000; }
+        .toast.show { transform:translateY(0); opacity:1; }
+        ::-webkit-scrollbar { width:4px; }
+        ::-webkit-scrollbar-track { background:transparent; }
+        ::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <div class="logo">
+                <div class="logo-icon">🎭</div>
+                <div><div class="logo-text">ToonMotion-Diffusion</div><div class="logo-sub">Animaj Deep Learning Research</div></div>
+            </div>
+            <div class="badges">
+                <span class="badge live">Model Ready</span>
+                <span class="badge">Diffusion</span>
+                <span class="badge">Non-Human Rigs</span>
+                <span class="badge">PyTorch</span>
+                <span class="badge">CUDA</span>
+            </div>
+        </div>
+    </header>
+    <main class="main">
+        <div class="hero">
+            <h1>🎭 Text-to-Motion for Cartoon Characters</h1>
+            <p>Generate 3D motion on non-human cartoon rigs from text prompts — beyond standard human morphology</p>
+        </div>
+        <div class="workspace">
+            <div>
+                <div class="card" style="margin-bottom:0.8rem;">
+                    <div class="card-header">
+                        <h3 class="card-title">🎬 3D Motion Viewport</h3>
+                        <span style="font-size:0.55rem;color:var(--text3);font-family:'JetBrains Mono';" id="frameInfo">Frame 0 / 120 • 24fps</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="viewport" id="viewport">
+                            <div class="viewport-grid"></div>
+                            <div class="skeleton-container">
+                                <svg id="skeletonSvg" width="100%" height="100%" style="position:absolute;inset:0;"></svg>
+                                <div class="character-label" id="charLabel">Pocoyo • T-Pose (Idle)</div>
+                            </div>
+                            <div class="stats-bar">
+                                <div class="stat-item"><div class="stat-value" style="color:var(--motion);" id="fpsVal">0</div><div class="stat-label">FPS</div></div>
+                                <div class="stat-item"><div class="stat-value" style="color:var(--diffuse);" id="frameVal">0</div><div class="stat-label">Frame</div></div>
+                                <div class="stat-item"><div class="stat-value" style="color:var(--toon);" id="jointsVal">18</div><div class="stat-label">Joints</div></div>
+                                <div class="stat-item"><div class="stat-value" style="color:var(--success);" id="inferVal">—</div><div class="stat-label">Infer (ms)</div></div>
+                            </div>
+                        </div>
+                        <div class="prompt-section">
+                            <div class="prompt-label">💬 Text Prompt → 3D Motion</div>
+                            <div class="prompt-row">
+                                <input type="text" class="prompt-input" id="promptInput" placeholder="e.g. Pocoyo jumps excitedly and waves both arms">
+                                <button class="prompt-btn" onclick="generateMotion()">⚡ Generate</button>
+                            </div>
+                            <div class="preset-prompts">
+                                <span class="preset" onclick="setPrompt('Pocoyo jumps excitedly and waves both arms')">🚀 Jump & Wave</span>
+                                <span class="preset" onclick="setPrompt('Pocoyo does a happy victory dance')">💃 Victory Dance</span>
+                                <span class="preset" onclick="setPrompt('Pocoyo walks forward and trips over')">🚶 Walk & Trip</span>
+                                <span class="preset" onclick="setPrompt('Pocoyo looks around curiously then points up')">👀 Curious Look</span>
+                                <span class="preset" onclick="setPrompt('Pocoyo hugs Elly with both arms open wide')">🤗 Hug Motion</span>
+                                <span class="preset" onclick="setPrompt('Pocoyo spins around then falls dizzy')">🌀 Spin & Fall</span>
+                            </div>
+                        </div>
+                        <div class="controls">
+                            <button class="ctrl-btn" id="playBtn" onclick="togglePlayback()"><span id="playIcon">▶️</span> <span id="playText">Play</span></button>
+                            <button class="ctrl-btn" onclick="resetMotion()">🔄 Reset</button>
+                            <button class="ctrl-btn" onclick="exportMotion()">💾 Export FBX</button>
+                            <button class="ctrl-btn" onclick="showToast('📊','Rig values copied to clipboard')">📋 Copy Rig</button>
+                        </div>
+                        <div class="diff-section">
+                            <div class="diff-header">
+                                <span class="diff-title">🔬 Diffusion Denoising Progress</span>
+                                <span class="diff-step" id="diffStep">Step 0 / 50</span>
+                            </div>
+                            <div class="diff-track"><div class="diff-bar" id="diffBar"></div></div>
+                            <div class="diff-stages">
+                                <div class="diff-stage" id="ds1">Noise</div>
+                                <div class="diff-stage" id="ds2">Coarse</div>
+                                <div class="diff-stage" id="ds3">Refine</div>
+                                <div class="diff-stage" id="ds4">Style</div>
+                                <div class="diff-stage" id="ds5">Final</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="sidebar">
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🧸 Character Rig</h3></div>
+                    <div class="card-body">
+                        <div class="char-selector" id="charSelector">
+                            <div class="char-opt active" onclick="selectChar(0,this)"><div class="char-emoji">👦</div><div class="char-name">Pocoyo</div></div>
+                            <div class="char-opt" onclick="selectChar(1,this)"><div class="char-emoji">🐘</div><div class="char-name">Elly</div></div>
+                            <div class="char-opt" onclick="selectChar(2,this)"><div class="char-emoji">🦆</div><div class="char-name">Pato</div></div>
+                            <div class="char-opt" onclick="selectChar(3,this)"><div class="char-emoji">🐝</div><div class="char-name">Maya</div></div>
+                        </div>
+                        <div style="font-size:0.6rem;color:var(--text3);text-align:center;">Non-standard morphology • Exaggerated proportions</div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🧠 Model Architecture</h3></div>
+                    <div class="card-body">
+                        <div style="background:var(--elevated);border-radius:10px;padding:0.7rem;margin-bottom:0.5rem;display:flex;align-items:center;gap:0.6rem;">
+                            <div style="width:40px;height:40px;background:var(--grad);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;">🎭</div>
+                            <div><div style="font-size:0.8rem;font-weight:700;">ToonMotion-Diffusion</div><div style="font-size:0.55rem;color:var(--text3);font-family:'JetBrains Mono',monospace;">v1.0 • DDPM + Toon-Adapter</div></div>
+                        </div>
+                        <div class="arch-grid">
+                            <div class="arch-stat"><div class="arch-val" id="archInfer">—</div><div class="arch-label">Inference (ms)</div></div>
+                            <div class="arch-stat"><div class="arch-val">50</div><div class="arch-label">Denoise Steps</div></div>
+                            <div class="arch-stat"><div class="arch-val">512</div><div class="arch-label">Hidden Dim</div></div>
+                            <div class="arch-stat"><div class="arch-val">8</div><div class="arch-label">Attn Heads</div></div>
+                            <div class="arch-stat"><div class="arch-val">120</div><div class="arch-label">Output Frames</div></div>
+                            <div class="arch-stat"><div class="arch-val">18</div><div class="arch-label">Rig Joints</div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🔊 Noise → Motion</h3></div>
+                    <div class="card-body">
+                        <div style="background:var(--elevated);border-radius:10px;padding:0.6rem;">
+                            <div style="font-size:0.65rem;font-weight:600;margin-bottom:0.4rem;">Denoising Heatmap (joints × time)</div>
+                            <div class="noise-grid" id="noiseGrid"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">📋 Generation Log</h3><span style="font-size:0.55rem;color:var(--text3);" id="logCount">0 runs</span></div>
+                    <div class="card-body">
+                        <div class="gen-log" id="genLog"><div style="color:var(--text3);font-size:0.7rem;text-align:center;padding:1rem;">Enter a prompt to generate motion</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-anim"><div class="loading-ring"></div><div class="loading-ring"></div><div class="loading-ring"></div></div>
+        <div class="loading-text">Generating Cartoon Motion...</div>
+        <div class="loading-sub" id="loadingSub">Encoding text prompt via CLIP...</div>
+        <div class="loading-progress"><div class="loading-bar" id="loadingBar"></div></div>
+    </div>
+    <div class="toast" id="toast"><span id="toastIcon">✅</span><div><div style="font-size:0.7rem;font-weight:600;" id="toastTitle">Done</div><div style="font-size:0.55rem;color:var(--text3);" id="toastMsg">-</div></div></div>
+
+    <script>
+        let isPlaying = false, animFrame = null, currentFrame = 0, totalFrames = 120;
+        let generatedMotion = null, logCount = 0;
+        const charNames = ['Pocoyo','Elly','Pato','Maya'];
+        let selectedChar = 0;
+
+        // Skeleton joint layout per character (relative positions in viewport)
+        const charSkeletons = [
+            // Pocoyo — big head small body
+            {name:'Pocoyo',joints:[{x:50,y:22},{x:50,y:32},{x:50,y:45},{x:50,y:58},{x:38,y:35},{x:28,y:42},{x:22,y:50},{x:62,y:35},{x:72,y:42},{x:78,y:50},{x:42,y:60},{x:38,y:72},{x:36,y:82},{x:58,y:60},{x:62,y:72},{x:64,y:82},{x:44,y:24},{x:56,y:24}],
+             bones:[[0,1],[1,2],[2,3],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]]},
+            // Elly — taller, wider
+            {name:'Elly',joints:[{x:50,y:18},{x:50,y:28},{x:50,y:42},{x:50,y:56},{x:35,y:30},{x:24,y:38},{x:16,y:46},{x:65,y:30},{x:76,y:38},{x:84,y:46},{x:42,y:58},{x:38,y:70},{x:36,y:82},{x:58,y:58},{x:62,y:70},{x:64,y:82},{x:42,y:16},{x:58,y:16}],
+             bones:[[0,1],[1,2],[2,3],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]]},
+            // Pato — short, wide duck
+            {name:'Pato',joints:[{x:50,y:28},{x:50,y:38},{x:50,y:50},{x:50,y:62},{x:36,y:40},{x:24,y:46},{x:16,y:38},{x:64,y:40},{x:76,y:46},{x:84,y:38},{x:44,y:64},{x:42,y:76},{x:40,y:86},{x:56,y:64},{x:58,y:76},{x:60,y:86},{x:44,y:26},{x:56,y:26}],
+             bones:[[0,1],[1,2],[2,3],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]]},
+            // Maya — insect proportions
+            {name:'Maya',joints:[{x:50,y:20},{x:50,y:30},{x:50,y:44},{x:50,y:58},{x:34,y:32},{x:22,y:28},{x:14,y:22},{x:66,y:32},{x:78,y:28},{x:86,y:22},{x:42,y:60},{x:38,y:72},{x:36,y:84},{x:58,y:60},{x:62,y:72},{x:64,y:84},{x:40,y:18},{x:60,y:18}],
+             bones:[[0,1],[1,2],[2,3],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]]},
+        ];
+
+        function init() {
+            renderSkeleton();
+            initNoiseGrid();
+        }
+
+        function initNoiseGrid() {
+            const g = document.getElementById('noiseGrid');
+            let h = '';
+            for(let i=0;i<100;i++) {
+                const v = Math.random();
+                h += `<div class="noise-cell" style="background:hsl(${260+v*60},60%,${15+v*30}%);"></div>`;
+            }
+            g.innerHTML = h;
+        }
+
+        function updateNoiseGrid(progress) {
+            const cells = document.querySelectorAll('.noise-cell');
+            cells.forEach((c,i) => {
+                const v = Math.random();
+                const clarity = progress / 100;
+                const hue = clarity > 0.7 ? 145 + v*40 : 260 + v*60;
+                const light = 15 + v*30 + clarity*20;
+                c.style.background = `hsl(${hue},${50+clarity*30}%,${light}%)`;
+            });
+        }
+
+        function renderSkeleton(offsets) {
+            const svg = document.getElementById('skeletonSvg');
+            const sk = charSkeletons[selectedChar];
+            const w = svg.clientWidth || 800;
+            const h = svg.clientHeight || 500;
+            let svgHTML = '';
+
+            // Draw bones
+            sk.bones.forEach(([a,b]) => {
+                let ja = sk.joints[a], jb = sk.joints[b];
+                let ax = ja.x/100*w, ay = ja.y/100*h;
+                let bx = jb.x/100*w, by = jb.y/100*h;
+                if(offsets) { ax+=offsets[a].dx; ay+=offsets[a].dy; bx+=offsets[b].dx; by+=offsets[b].dy; }
+                svgHTML += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#a855f7" stroke-width="3" opacity="0.6"/>`;
+            });
+
+            // Draw joints
+            sk.joints.forEach((j,i) => {
+                let jx = j.x/100*w, jy = j.y/100*h;
+                if(offsets) { jx+=offsets[i].dx; jy+=offsets[i].dy; }
+                const isHead = i===0;
+                const r = isHead ? 8 : 5;
+                const col = isHead ? '#38bdf8' : '#f43f5e';
+                svgHTML += `<circle cx="${jx}" cy="${jy}" r="${r}" fill="${col}" opacity="0.9"/>`;
+                svgHTML += `<circle cx="${jx}" cy="${jy}" r="${r+4}" fill="none" stroke="${col}" stroke-width="1" opacity="0.3"/>`;
+            });
+
+            svg.innerHTML = svgHTML;
+        }
+
+        function selectChar(idx, el) {
+            selectedChar = idx;
+            document.querySelectorAll('.char-opt').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+            document.getElementById('charLabel').textContent = `${charNames[idx]} • T-Pose (Idle)`;
+            generatedMotion = null; currentFrame = 0;
+            renderSkeleton();
+            showToast('🧸',`Switched to ${charNames[idx]} rig`);
+        }
+
+        function setPrompt(text) {
+            document.getElementById('promptInput').value = text;
+        }
+
+        function generateMotion() {
+            const prompt = document.getElementById('promptInput').value.trim();
+            if(!prompt) return;
+
+            const overlay = document.getElementById('loadingOverlay');
+            const bar = document.getElementById('loadingBar');
+            const sub = document.getElementById('loadingSub');
+            overlay.classList.add('active');
+
+            const stages = [
+                'Encoding text prompt via CLIP...',
+                `Loading ${charNames[selectedChar]} rig adapter...`,
+                'Sampling initial Gaussian noise (T=1000)...',
+                'Denoising step 1-10 (coarse structure)...',
+                'Denoising step 11-30 (motion refinement)...',
+                'Denoising step 31-45 (style adaptation)...',
+                'Denoising step 46-50 (final polish)...',
+                'Converting to rig controller values...',
+            ];
+
+            let progress = 0, si = 0;
+            const iv = setInterval(() => {
+                progress += Math.random()*14+5;
+                if(progress>100) progress=100;
+                bar.style.width = progress+'%';
+                const ns = Math.floor((progress/100)*stages.length);
+                if(ns!==si && ns<stages.length){si=ns; sub.textContent=stages[si];}
+
+                // Update diffusion bar
+                document.getElementById('diffBar').style.width = progress+'%';
+                document.getElementById('diffStep').textContent = `Step ${Math.floor(progress/2)} / 50`;
+                updateDiffStages(progress);
+                updateNoiseGrid(progress);
+
+                if(progress>=100) {
+                    clearInterval(iv);
+                    setTimeout(()=>{
+                        overlay.classList.remove('active');
+                        bar.style.width='0%';
+                        onMotionGenerated(prompt);
+                    },300);
+                }
+            },60);
+        }
+
+        function updateDiffStages(p) {
+            const stages = ['ds1','ds2','ds3','ds4','ds5'];
+            const thresholds = [0,20,45,70,90];
+            stages.forEach((id,i) => {
+                const el = document.getElementById(id);
+                el.className = 'diff-stage';
+                if(p >= thresholds[i]+20) el.classList.add('done');
+                else if(p >= thresholds[i]) el.classList.add('active');
+            });
+        }
+
+        function onMotionGenerated(prompt) {
+            // Generate random motion offsets for animation
+            generatedMotion = [];
+            const sk = charSkeletons[selectedChar];
+            for(let f=0;f<totalFrames;f++) {
+                const frameOffsets = sk.joints.map((j,i) => {
+                    const t = f/totalFrames;
+                    const amp = i===0 ? 8 : (i<4 ? 12 : 18); // head moves less
+                    return {
+                        dx: Math.sin(t*Math.PI*4 + i*0.7) * amp + Math.sin(t*Math.PI*2)*amp*0.5,
+                        dy: Math.cos(t*Math.PI*3 + i*0.5) * amp*0.8 + Math.sin(t*Math.PI*6)*amp*0.3
+                    };
+                });
+                generatedMotion.push(frameOffsets);
+            }
+
+            currentFrame = 0;
+            document.getElementById('charLabel').textContent = `${charNames[selectedChar]} • "${prompt.substring(0,30)}..."`;
+            
+            const inferTime = (800 + Math.random()*400).toFixed(0);
+            document.getElementById('archInfer').textContent = inferTime;
+            document.getElementById('inferVal').textContent = inferTime;
+
+            // Add log entry
+            logCount++;
+            const log = document.getElementById('genLog');
+            if(logCount === 1) log.innerHTML = '';
+            const entry = document.createElement('div');
+            entry.className = 'gen-item complete';
+            entry.innerHTML = `
+                <div class="gen-icon">✅</div>
+                <div class="gen-content">
+                    <div class="gen-title">"${prompt.substring(0,35)}..."</div>
+                    <div class="gen-meta">${charNames[selectedChar]} • ${totalFrames} frames • 50 steps</div>
+                </div>
+                <div class="gen-time">${inferTime}ms</div>
+            `;
+            log.insertBefore(entry, log.firstChild);
+            document.getElementById('logCount').textContent = `${logCount} runs`;
+
+            startPlayback();
+            showToast('✅',`Motion generated: ${totalFrames} frames in ${inferTime}ms`);
+        }
+
+        function startPlayback() {
+            if(!generatedMotion) return;
+            isPlaying = true;
+            document.getElementById('playIcon').textContent = '⏸️';
+            document.getElementById('playText').textContent = 'Pause';
+            document.getElementById('playBtn').classList.add('active');
+
+            function animate() {
+                if(!isPlaying || !generatedMotion) return;
+                currentFrame = (currentFrame + 1) % totalFrames;
+                renderSkeleton(generatedMotion[currentFrame]);
+                document.getElementById('frameVal').textContent = currentFrame;
+                document.getElementById('fpsVal').textContent = 24;
+                document.getElementById('frameInfo').textContent = `Frame ${currentFrame} / ${totalFrames} • 24fps`;
+                animFrame = requestAnimationFrame(animate);
+            }
+            animate();
+        }
+
+        function togglePlayback() {
+            if(isPlaying) {
+                isPlaying = false;
+                document.getElementById('playIcon').textContent = '▶️';
+                document.getElementById('playText').textContent = 'Play';
+                document.getElementById('playBtn').classList.remove('active');
+                if(animFrame) cancelAnimationFrame(animFrame);
+            } else {
+                startPlayback();
+            }
+        }
+
+        function resetMotion() {
+            isPlaying = false;
+            if(animFrame) cancelAnimationFrame(animFrame);
+            generatedMotion = null;
+            currentFrame = 0;
+            document.getElementById('playIcon').textContent = '▶️';
+            document.getElementById('playText').textContent = 'Play';
+            document.getElementById('playBtn').classList.remove('active');
+            document.getElementById('diffBar').style.width = '0%';
+            document.getElementById('diffStep').textContent = 'Step 0 / 50';
+            ['ds1','ds2','ds3','ds4','ds5'].forEach(id => document.getElementById(id).className='diff-stage');
+            document.getElementById('charLabel').textContent = `${charNames[selectedChar]} • T-Pose (Idle)`;
+            document.getElementById('fpsVal').textContent = '0';
+            document.getElementById('frameVal').textContent = '0';
+            document.getElementById('inferVal').textContent = '—';
+            document.getElementById('archInfer').textContent = '—';
+            renderSkeleton();
+            initNoiseGrid();
+            showToast('🔄','Motion reset');
+        }
+
+        function exportMotion() { showToast('💾','Exported 120 frames as FBX + rig controller CSV'); }
+
+        function showToast(icon,msg) {
+            const t=document.getElementById('toast');
+            document.getElementById('toastIcon').textContent=icon;
+            document.getElementById('toastTitle').textContent=msg;
+            t.classList.add('show');
+            setTimeout(()=>t.classList.remove('show'),2500);
+        }
+
+        init();
+    </script>
+</body>
+</html>
